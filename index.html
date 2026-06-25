@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no">
+<title>لعبة دودة</title>
+<style>
+body{margin:0;background:#0f172a;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;font-family:'Segoe UI',Tahoma;color:#e2e8f0;user-select:none}
+h1{margin:0 0 10px;color:#38bdf8}
+#boardWrap{position:relative}
+#board{background:#1e293b;border:3px solid #38bdf8;border-radius:12px;box-shadow:0 0 30px #38bdf855;display:block}
+.info{display:flex;gap:30px;margin:12px;font-size:18px}
+.info b{color:#38bdf8}
+
+.btns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:18px;width:280px}
+.btns button{
+  height:76px;border-radius:18px;border:0;background:linear-gradient(180deg,#334155,#1e293b);
+  color:#e2e8f0;cursor:pointer;touch-action:manipulation;
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 4px 12px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.05);
+  transition:all.1s ease;
+}
+.btns button:hover{background:linear-gradient(180deg,#475569,#334155)}
+.btns button:active{transform:translateY(2px) scale(.98);box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.btns svg{width:32px;height:32px;stroke:#38bdf8;stroke-width:3;fill:none;stroke-linecap:round;stroke-linejoin:round}
+#pause{
+  height:56px;width:56px;border-radius:14px;font-size:20px;font-weight:700;
+  background:linear-gradient(180deg,#f59e0b,#d97706);color:#0f172a;justify-self:center;align-self:center
+}
+#pause.paused{background:linear-gradient(180deg,#22c55e,#16a34a)}
+
+.overlay{position:absolute;inset:0;background:rgba(0,0,0,.85);backdrop-filter:blur(4px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;border-radius:12px}
+.overlay b{font-size:24px;color:#38bdf8}
+.overlay button{padding:14px 32px;border:0;border-radius:14px;background:linear-gradient(180deg,#38bdf8,#0ea5e9);color:#0f172a;font-weight:700;font-size:18px;cursor:pointer;box-shadow:0 4px 14px #38bdf855}
+.overlay button:active{transform:scale(.96)}
+#gameOver{display:none}
+#gameOver b{color:#f87171}
+small{color:#94a3b8;margin-top:8px}
+</style>
+</head>
+<body>
+<h1>🐍 لعبة دودة</h1>
+<div class="info"><div>النقاط: <b id="score">0</b></div><div>أفضل: <b id="best">0</b></div></div>
+
+<div id="boardWrap">
+  <canvas id="board" width="400" height="400"></canvas>
+
+  <div id="startScreen" class="overlay">
+    <b>جاهز؟</b>
+    <button id="playBtn">Play</button>
+  </div>
+
+  <div id="gameOver" class="overlay">
+    <b>انتهت اللعبة!</b>
+    <div>نقاطك: <b id="lastScore">0</b></div>
+    <button id="restart">إعادة اللعب</button>
+  </div>
+</div>
+
+<div class="btns">
+  <div></div>
+  <button id="up" aria-label="up"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+  <div></div>
+  <button id="left" aria-label="left"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 19l7-7-7-7"/></svg></button>
+  <button id="pause" aria-label="pause">⏸</button>
+  <button id="right" aria-label="right"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7"/></svg></button>
+  <div></div>
+  <button id="down" aria-label="down"><svg viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></button>
+  <div></div>
+</div>
+
+<script>
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+const size = 20, cols = 20, rows = 20;
+
+let snake = [{x:10,y:10}];
+let dir = {x:1,y:0}, nextDir = {x:1,y:0};
+let food = {x:5,y:5};
+let score = 0, best = localStorage.getItem('snake_best')||0;
+let alive = false, paused = false, speed = 120;
+let loop = null;
+
+document.getElementById('best').textContent = best;
+const startScreen = document.getElementById('startScreen');
+const gameOverDiv = document.getElementById('gameOver');
+const lastScore = document.getElementById('lastScore');
+const pauseBtn = document.getElementById('pause');
+
+function randFood(){
+  let p;
+  do{p={x:Math.floor(Math.random()*cols),y:Math.floor(Math.random()*rows)}}
+  while(snake.some(s=>s.x===p.x&&s.y===p.y));
+  return p;
+}
+
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.roundRect(x,y,w,h,r);
+  ctx.fill();
+}
+
+function drawSnake(){
+  snake.forEach((s,i)=>{
+    const x = s.x*size+1, y = s.y*size+1, w = size-2, h = size-2;
+
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(x+2, y+2, w, h);
+
+    const ratio = 1 - i/snake.length*0.5;
+    const r = Math.floor(56 + (56*ratio));
+    const g = Math.floor(189 + (66*ratio));
+    const b = Math.floor(248*ratio);
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+
+    roundRect(x,y,w,h,6);
+
+    if(i===0){
+      ctx.fillStyle = '#fff';
+      let eyeX1 = x + 5, eyeX2 = x + 13, eyeY = y + 6;
+      if(dir.x===1){eyeX1=x+13;eyeX2=x+15;eyeY=y+6}
+      if(dir.x===-1){eyeX1=x+3;eyeX2=x+5;eyeY=y+6}
+      if(dir.y===-1){eyeX1=x+6;eyeX2=x+12;eyeY=y+4}
+      if(dir.y===1){eyeX1=x+6;eyeX2=x+12;eyeY=y+12}
+
+      ctx.beginPath();ctx.arc(eyeX1,eyeY,3,0,Math.PI*2);ctx.fill();
+      ctx.beginPath();ctx.arc(eyeX2,eyeY,3,0,Math.PI*2);ctx.fill();
+
+      ctx.fillStyle='#000';
+      ctx.beginPath();ctx.arc(eyeX1,eyeY,1.5,0,Math.PI*2);ctx.fill();
+      ctx.beginPath();ctx.arc(eyeX2,eyeY,1.5,0,Math.PI*2);ctx.fill();
+
+      ctx.fillStyle='rgba(255,255,255,0.4)';
+      roundRect(x+3,y+3,w-6,6,3);
+    }
+  });
+}
+
+function drawFood(){
+  const cx = food.x*size+size/2, cy = food.y*size+size/2;
+  ctx.fillStyle='#f87171';
+  ctx.beginPath();
+  ctx.arc(cx,cy,size/2-3,0,Math.PI*2);
+  ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,0.6)';
+  ctx.beginPath();
+  ctx.arc(cx-4,cy-4,4,0,Math.PI*2);
+  ctx.fill();
+  ctx.strokeStyle='#166534';
+  ctx.lineWidth=2;
+  ctx.beginPath();
+  ctx.moveTo(cx,cy-size/2+3);
+  ctx.lineTo(cx,cy-size/2+7);
+  ctx.stroke();
+  ctx.fillStyle='#22c55e';
+  ctx.beginPath();
+  ctx.ellipse(cx+4,cy-size/2+5,4,3,0.5,0,Math.PI*2);
+  ctx.fill();
+}
+
+function draw(){
+  ctx.fillStyle='#1e293b';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  drawFood();
+  drawSnake();
+}
+
+function step(){
+  if(!alive || paused) return;
+  dir = nextDir;
+  const head = {x: snake[0].x + dir.x, y: snake[0].y + dir.y};
+
+  if(head.x<0||head.x>=cols||head.y<0||head.y>=rows||snake.some(s=>s.x===head.x&&s.y===head.y)){
+    gameOver();
+    return;
+  }
+
+  snake.unshift(head);
+  if(head.x===food.x && head.y===food.y){
+    score++; document.getElementById('score').textContent=score;
+    food = randFood();
+    if(score%5===0 && speed>70){
+      speed-=5;
+      clearInterval(loop);
+      loop = setInterval(step, speed);
+    }
+  }else{
+    snake.pop();
+  }
+  draw();
+}
+
+function startGame(){
+  snake=[{x:10,y:10}, {x:9,y:10}];
+  dir={x:1,y:0};
+  nextDir={x:1,y:0};
+  food=randFood();
+  score=0;
+  speed=120;
+  alive=true;
+  paused=false;
+  pauseBtn.textContent='⏸';
+  pauseBtn.classList.remove('paused');
+  document.getElementById('score').textContent=0;
+  startScreen.style.display='none';
+  gameOverDiv.style.display='none';
+  draw();
+  clearInterval(loop);
+  loop = setInterval(step, speed);
+}
+
+function togglePause(){
+  if(!alive) return;
+  paused =!paused;
+  if(paused){
+    clearInterval(loop);
+    pauseBtn.textContent='▶';
+    pauseBtn.classList.add('paused');
+  }else{
+    loop = setInterval(step, speed);
+    pauseBtn.textContent='⏸';
+    pauseBtn.classList.remove('paused');
+  }
+}
+
+function gameOver(){
+  alive=false;
+  paused=false;
+  clearInterval(loop);
+  best = Math.max(best, score);
+  localStorage.setItem('snake_best', best);
+  document.getElementById('best').textContent = best;
+  lastScore.textContent = score;
+  gameOverDiv.style.display='flex';
+  pauseBtn.textContent='⏸';
+  pauseBtn.classList.remove('paused');
+}
+
+function setDir(x,y){
+  if(!alive || paused) return;
+  if(dir.x===-x && dir.y===-y) return;
+  nextDir={x,y};
+}
+
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowUp') setDir(0,-1);
+  if(e.key==='ArrowDown') setDir(0,1);
+  if(e.key==='ArrowLeft') setDir(-1,0);
+  if(e.key==='ArrowRight') setDir(1,0);
+  if(e.key===' '){ togglePause(); }
+});
+
+// الأزرار معكوسة
+document.getElementById('up').onclick=()=>setDir(0,-1);
+document.getElementById('down').onclick=()=>setDir(0,1);
+document.getElementById('left').onclick=()=>setDir(1,0);
+document.getElementById('right').onclick=()=>setDir(-1,0);
+pauseBtn.onclick=togglePause;
+
+document.getElementById('playBtn').onclick=startGame;
+document.getElementById('restart').onclick=startGame;
+
+draw();
+</script>
+</body>
+                                                    </html>
